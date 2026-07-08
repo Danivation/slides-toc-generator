@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <base target="_top">
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      font-size: 13px;
+      margin: 0;
+      padding: 12px;
+      color: #222;
+    }
+
+    h4 {
+      margin: 16px 0 6px;
+      font-size: 13px;
+    }
+
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 4px;
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+
+    .primary {
+      background: #1a73e8;
+      color: #fff;
+      width: 100%;
+      padding: 8px;
+    }
+
+    .secondary {
+      background: #eee;
+      color: #333;
+    }
+
+    .danger {
+      background: #fde8e8;
+      color: #a00;
+    }
+
+    .chapter {
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      padding: 8px;
+      margin-bottom: 10px;
+    }
+
+    .chapter input[type=text] {
+      width: 100%;
+      box-sizing: border-box;
+      margin-bottom: 6px;
+      padding: 4px;
+    }
+
+    .chapter select {
+      width: 100%;
+      margin-bottom: 6px;
+      padding: 4px;
+      box-sizing: border-box;
+    }
+
+    .row {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+
+    .row>* {
+      flex: 1;
+    }
+
+    .toc-slide-box {
+      background: #f4f4f8;
+      border-radius: 6px;
+      padding: 8px;
+      margin-bottom: 14px;
+      font-size: 12px;
+    }
+
+    .toc-slide-box button {
+      width: 100%;
+      margin-top: 6px;
+    }
+
+    .status {
+      font-size: 11px;
+      color: #777;
+      margin-top: 8px;
+      min-height: 14px;
+    }
+
+    .pages-list {
+      max-height: 500px;
+      overflow-y: auto;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      margin-bottom: 14px;
+    }
+
+    .page-row {
+      padding: 6px 8px;
+      border-bottom: 1px solid #eee;
+    }
+
+    .page-row:last-child {
+      border-bottom: none;
+    }
+
+    .page-row.hidden-row {
+      background: #fafafa;
+      opacity: 0.55;
+    }
+
+    .page-topline {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 4px;
+    }
+
+    .page-info {
+      font-size: 12px;
+      flex: 1;
+    }
+
+    .chapter-badge {
+      font-size: 10px;
+      background: #e8eefc;
+      color: #1a4fba;
+      border-radius: 10px;
+      padding: 2px 8px;
+      white-space: nowrap;
+    }
+
+    .chapter-badge.unassigned {
+      background: #f0f0f0;
+      color: #888;
+    }
+
+    .page-bottomline {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .page-bottomline input[type=text] {
+      flex: 1;
+      padding: 3px 5px;
+      font-size: 12px;
+      box-sizing: border-box;
+    }
+
+    .hide-toggle {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 11px;
+      white-space: nowrap;
+      color: #555;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="toc-slide-box">
+    <div id="tocSlideLabel">First TOC slide: <b>not set</b></div>
+    <button class="secondary" id="setTocBtn">Set current slide as first TOC slide</button>
+  </div>
+
+  <div class="toc-slide-box">
+    <div id="tocLastSlideLabel">Last TOC slide: <b>not set</b></div>
+    <button class="secondary" id="setLastTocBtn">Set current slide as last TOC slide</button>
+  </div>
+
+  <h4>Chapters</h4>
+  <div id="chapters"></div>
+  <button class="secondary" id="addChapterBtn">+ Add Chapter</button>
+
+  <h4>All Pages</h4>
+  <div id="pages" class="pages-list"></div>
+
+  <div style="margin-top: 14px;">
+    <button class="primary" id="generateBtn">Save &amp; Generate TOC</button>
+  </div>
+  <div class="status" id="status"></div>
+
+  <script>
+    let slideList = [];   // [{id, pageNumber, title}]
+    let chapters = [];    // [{name, startSlideId, endSlideId}]
+    let overrides = {};   // { [slideId]: { hidden: bool, name: string } }
+
+    function init() {
+      setStatus('Loading slides…');
+      google.script.run.withSuccessHandler(function (slides) {
+        slideList = slides;
+        google.script.run.withSuccessHandler(function (config) {
+          chapters = config.chapters || [];
+          overrides = config.slideOverrides || {};
+          renderTocSlideLabel(config.tocSlideId);
+          renderTocLastSlideLabel(config.tocLastSlideId);
+          renderAll();
+          setStatus('');
+        }).withFailureHandler(handleError).getConfig();
+      }).withFailureHandler(handleError).getSlideList();
+    }
+
+    function renderAll() {
+      renderChapters();
+      renderPages();
+    }
+
+    function renderTocSlideLabel(tocSlideId) {
+      const label = document.getElementById('tocSlideLabel');
+      const found = slideList.find(function (s) { return s.id === tocSlideId; });
+      label.innerHTML = 'First TOC slide: <b>' + (found ? (found.pageNumber + '. ' + escapeHtml(found.title)) : 'not set') + '</b>';
+    }
+
+    function renderTocLastSlideLabel(tocLastSlideId) {
+      const label = document.getElementById('tocLastSlideLabel');
+      const found = slideList.find(function (s) { return s.id === tocLastSlideId; });
+      label.innerHTML = 'Last TOC slide: <b>' + (found ? (found.pageNumber + '. ' + escapeHtml(found.title)) : 'not set') + '</b>';
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+      });
+    }
+
+    function buildSlideSelect(selectedId, onChange) {
+      const select = document.createElement('select');
+      slideList.forEach(function (s) {
+        const opt = document.createElement('option');
+        opt.value = s.id;
+        opt.textContent = s.pageNumber + '. ' + s.title;
+        if (s.id === selectedId) opt.selected = true;
+        select.appendChild(opt);
+      });
+      select.addEventListener('change', function () { onChange(this.value); });
+      return select;
+    }
+
+    function renderChapters() {
+      const container = document.getElementById('chapters');
+      container.innerHTML = '';
+
+      chapters.forEach(function (ch, i) {
+        const div = document.createElement('div');
+        div.className = 'chapter';
+
+        const nameInput = document.createElement('input');
+        nameInput.type = 'text';
+        nameInput.placeholder = 'Chapter name';
+        nameInput.value = ch.name || '';
+        nameInput.addEventListener('input', function () { updateChapter(i, 'name', this.value); });
+
+        const row1 = document.createElement('div');
+        row1.className = 'row';
+        const startSelect = buildSlideSelect(ch.startSlideId, function (v) { updateChapter(i, 'startSlideId', v); });
+        const endSelect = buildSlideSelect(ch.endSlideId, function (v) { updateChapter(i, 'endSlideId', v); });
+        row1.appendChild(startSelect);
+        row1.appendChild(endSelect);
+
+        const row2 = document.createElement('div');
+        row2.className = 'row';
+
+        const upBtn = document.createElement('button');
+        upBtn.className = 'secondary';
+        upBtn.textContent = '↑';
+        upBtn.addEventListener('click', function () { moveChapter(i, -1); });
+
+        const downBtn = document.createElement('button');
+        downBtn.className = 'secondary';
+        downBtn.textContent = '↓';
+        downBtn.addEventListener('click', function () { moveChapter(i, 1); });
+
+        const removeBtn = document.createElement('button');
+        removeBtn.className = 'danger';
+        removeBtn.textContent = 'Remove';
+        removeBtn.addEventListener('click', function () { removeChapter(i); });
+
+        row2.appendChild(upBtn);
+        row2.appendChild(downBtn);
+        row2.appendChild(removeBtn);
+
+        div.appendChild(nameInput);
+        div.appendChild(row1);
+        div.appendChild(row2);
+        container.appendChild(div);
+      });
+    }
+
+    function updateChapter(i, field, value) {
+      chapters[i][field] = value;
+      renderPages();
+    }
+
+    function addChapter() {
+      const first = slideList[0];
+      chapters.push({
+        name: 'New Chapter',
+        startSlideId: first ? first.id : null,
+        endSlideId: first ? first.id : null
+      });
+      renderAll();
+    }
+
+    function moveChapter(i, dir) {
+      const j = i + dir;
+      if (j < 0 || j >= chapters.length) return;
+      const tmp = chapters[i];
+      chapters[i] = chapters[j];
+      chapters[j] = tmp;
+      renderAll();
+    }
+
+    function removeChapter(i) {
+      chapters.splice(i, 1);
+      renderAll();
+    }
+
+    function computeChapterName(slideId) {
+      const idx = slideList.findIndex(function (s) { return s.id === slideId; });
+      for (const ch of chapters) {
+        const startIdx = slideList.findIndex(function (s) { return s.id === ch.startSlideId; });
+        const endIdx = slideList.findIndex(function (s) { return s.id === ch.endSlideId; });
+        if (startIdx === -1 || endIdx === -1) continue;
+        const lo = Math.min(startIdx, endIdx);
+        const hi = Math.max(startIdx, endIdx);
+        if (idx >= lo && idx <= hi) return ch.name || 'Untitled Chapter';
+      }
+      return null; // unassigned
+    }
+
+    function setOverride(id, field, value) {
+      if (!overrides[id]) overrides[id] = { hidden: false, name: '' };
+      overrides[id][field] = value;
+    }
+
+    function renderPages() {
+      const container = document.getElementById('pages');
+      container.innerHTML = '';
+
+      slideList.forEach(function (s) {
+        const o = overrides[s.id] || { hidden: false, name: '' };
+        const chapterName = computeChapterName(s.id);
+
+        const row = document.createElement('div');
+        row.className = 'page-row' + (o.hidden ? ' hidden-row' : '');
+
+        const topLine = document.createElement('div');
+        topLine.className = 'page-topline';
+
+        const info = document.createElement('div');
+        info.className = 'page-info';
+        info.textContent = s.pageNumber + '. ' + s.title;
+
+        const badge = document.createElement('span');
+        badge.className = 'chapter-badge' + (chapterName ? '' : ' unassigned');
+        badge.textContent = chapterName || 'unassigned';
+
+        topLine.appendChild(info);
+        topLine.appendChild(badge);
+
+        const bottomLine = document.createElement('div');
+        bottomLine.className = 'page-bottomline';
+
+        const nameInput = document.createElement('input');
+        nameInput.type = 'text';
+        nameInput.placeholder = 'Custom TOC name (optional)';
+        nameInput.value = o.name || '';
+        nameInput.addEventListener('input', function () { setOverride(s.id, 'name', this.value); });
+
+        const hideLabel = document.createElement('label');
+        hideLabel.className = 'hide-toggle';
+        const hideCheckbox = document.createElement('input');
+        hideCheckbox.type = 'checkbox';
+        hideCheckbox.checked = !!o.hidden;
+        hideCheckbox.addEventListener('change', function () {
+          setOverride(s.id, 'hidden', this.checked);
+          row.classList.toggle('hidden-row', this.checked);
+        });
+        hideLabel.appendChild(hideCheckbox);
+        hideLabel.appendChild(document.createTextNode(' Hide'));
+
+        bottomLine.appendChild(nameInput);
+        bottomLine.appendChild(hideLabel);
+
+        row.appendChild(topLine);
+        row.appendChild(bottomLine);
+        container.appendChild(row);
+      });
+    }
+
+    function buildOverridesPayload() {
+      const payload = {};
+      Object.keys(overrides).forEach(function (id) {
+        const o = overrides[id];
+        if (o && (o.hidden || (o.name && o.name.trim()))) {
+          payload[id] = { hidden: !!o.hidden, name: (o.name || '').trim() };
+        }
+      });
+      return payload;
+    }
+
+    function setTocSlide() {
+      setStatus('Setting first TOC slide…');
+      google.script.run.withSuccessHandler(function (info) {
+        renderTocSlideLabel(info.id);
+        setStatus('First TOC slide set to "' + info.title + '".');
+      }).withFailureHandler(handleError).setTocSlideToCurrent();
+    }
+
+    function setTocLastSlide() {
+      setStatus('Setting last TOC slide…');
+      google.script.run.withSuccessHandler(function (info) {
+        renderTocLastSlideLabel(info.id);
+        setStatus('Last TOC slide set to "' + info.title + '".');
+      }).withFailureHandler(handleError).setTocLastSlideToCurrent();
+    }
+
+    function saveAndGenerate() {
+      setStatus('Saving…');
+      const overridesPayload = buildOverridesPayload();
+      google.script.run.withSuccessHandler(function () {
+        setStatus('Generating TOC…');
+        google.script.run.withSuccessHandler(function () {
+          setStatus('TOC updated ✓');
+        }).withFailureHandler(handleError).generateTocFromConfig();
+      }).withFailureHandler(handleError).saveTocData(chapters, overridesPayload);
+    }
+
+    function setStatus(msg) { document.getElementById('status').textContent = msg; }
+    function handleError(err) { setStatus('Error: ' + err.message); }
+
+    document.getElementById('setTocBtn').addEventListener('click', setTocSlide);
+    document.getElementById('setLastTocBtn').addEventListener('click', setTocLastSlide);
+    document.getElementById('addChapterBtn').addEventListener('click', addChapter);
+    document.getElementById('generateBtn').addEventListener('click', saveAndGenerate);
+
+    init();
+  </script>
+</body>
+
+</html>
